@@ -818,6 +818,7 @@ async function loadCommentsFromWebDAV() {
         commentMap = JSON.parse(text) || {};
         localStorage.setItem('frekvensComments', JSON.stringify(commentMap));
         commentsDirty = false;
+        localStorage.removeItem('commentsDirty');
         renderTable();
         return { ok: true, status: response.status };
     } catch (err) {
@@ -828,7 +829,7 @@ async function loadCommentsFromWebDAV() {
 async function saveCommentsToWebDAV() {
     const url = webdavFileUrl();
     if (!url || !commentsEnabled) return;
-    if (!navigator.onLine) { commentsDirty = true; return; }
+    if (!navigator.onLine) { commentsDirty = true; localStorage.setItem('commentsDirty', '1'); return; }
     try {
         const response = await fetch(url, {
             method: 'PUT',
@@ -840,9 +841,11 @@ async function saveCommentsToWebDAV() {
         });
         if (!response.ok) throw new Error('HTTP ' + response.status);
         commentsDirty = false;
+        localStorage.removeItem('commentsDirty');
     } catch (err) {
         console.warn('Kunne ikke gemme kommentarer til WebDAV (gemt lokalt, prøver igen ved næste online):', err.message);
         commentsDirty = true;
+        localStorage.setItem('commentsDirty', '1');
     }
 }
 function syncCommentsIfNeeded() {
@@ -865,6 +868,7 @@ window.addEventListener('DOMContentLoaded', async function() {
     updateCommentsUI();
     generateCheckboxes();
     window.addEventListener('scroll', toggleScrollToTop);
+    commentsDirty = localStorage.getItem('commentsDirty') === '1';
     try {
         const saved = localStorage.getItem('frekvensComments');
         if (saved) commentMap = JSON.parse(saved) || {};
@@ -873,7 +877,10 @@ window.addEventListener('DOMContentLoaded', async function() {
     }
     await loadInitialData();
     if (commentsEnabled && webdavConfig && navigator.onLine) {
-        loadCommentsFromWebDAV();
+        // Hvis der ligger offline-ændringer fra før: skub dem først til serveren,
+        // så et efterfølgende GET ikke overskriver dem.
+        if (commentsDirty) await saveCommentsToWebDAV();
+        await loadCommentsFromWebDAV();
     }
     window.addEventListener('online', function() {
         if (allData.length > 0) refreshFromDropboxInBackground();
