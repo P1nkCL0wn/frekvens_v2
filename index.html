@@ -833,7 +833,9 @@ async function loadCommentsFromWebDAV() {
         if (response.status === 404) return { ok: true, status: 404 };
         if (!response.ok) return { ok: false, status: response.status };
         const text = await response.text();
-        commentMap = JSON.parse(text) || {};
+        const remote = JSON.parse(text) || {};
+        // merge: lokale ændringer (som lige er PUT'et) vinder over serverens
+        commentMap = { ...remote, ...commentMap };
         localStorage.setItem('frekvensComments', JSON.stringify(commentMap));
         commentsDirty = false;
         localStorage.removeItem('commentsDirty');
@@ -848,23 +850,44 @@ async function saveCommentsToWebDAV() {
     const url = webdavFileUrl();
     if (!url || !commentsEnabled) return;
     if (!navigator.onLine) { commentsDirty = true; localStorage.setItem('commentsDirty', '1'); return; }
-    try {
-        const response = await fetch(url, {
-            method: 'PUT',
-            headers: {
-                'Authorization': webdavAuth(),
-                'Content-Type': 'application/json; charset=utf-8'
-            },
-            body: JSON.stringify(commentMap, null, 2)
-        });
-        if (!response.ok) throw new Error('HTTP ' + response.status);
-        commentsDirty = false;
-        localStorage.removeItem('commentsDirty');
-    } catch (err) {
-        console.warn('Kunne ikke gemme kommentarer til WebDAV (gemt lokalt, prøver igen ved næste online):', err.message);
-        commentsDirty = true;
-        localStorage.setItem('commentsDirty', '1');
+    const lockUrl = url + '.lock';
+    const auth = { 'Authorization': webdavAuth() };
+    for (let attempt = 0; attempt < 5; attempt++) {
+        try {
+            // Er der allerede et frisk lock? Så vent og prøv igen.
+            const lockResp = await fetch(lockUrl, { headers: auth });
+            if (lockResp.ok) {
+                const t = parseInt(await lockResp.text(), 10);
+                if (!isNaN(t) && Date.now() - t < 15000) {
+                    await new Promise(r => setTimeout(r, 1000));
+                    continue;
+                }
+            }
+            // Tag lock (unikt token, så vi kan bekræfte det er vores)
+            const token = Date.now() + '-' + Math.random().toString(36).slice(2);
+            const lockPut = await fetch(lockUrl, { method: 'PUT', headers: { ...auth, 'Content-Type': 'text/plain' }, body: token });
+            if (!lockPut.ok) { await new Promise(r => setTimeout(r, 1000)); continue; }
+            const verify = await fetch(lockUrl, { headers: auth });
+            if (!verify.ok || (await verify.text()) !== token) { await new Promise(r => setTimeout(r, 1000)); continue; }
+            // Skriv data, og fjern lock igen
+            const response = await fetch(url, {
+                method: 'PUT',
+                headers: { ...auth, 'Content-Type': 'application/json; charset=utf-8' },
+                body: JSON.stringify(commentMap, null, 2)
+            });
+            await fetch(lockUrl, { method: 'DELETE', headers: auth }).catch(() => {});
+            if (!response.ok) throw new Error('HTTP ' + response.status);
+            commentsDirty = false;
+            localStorage.removeItem('commentsDirty');
+            return;
+        } catch (err) {
+            console.warn('Kunne ikke gemme kommentarer til WebDAV (prøver igen):', err.message);
+            await new Promise(r => setTimeout(r, 1000));
+        }
     }
+    console.warn('Kunne ikke få lock på kommentarfilen — gemt lokalt, synkroniserer ved næste online.');
+    commentsDirty = true;
+    localStorage.setItem('commentsDirty', '1');
 }
 function syncCommentsIfNeeded() {
     if (commentsEnabled && webdavConfig && commentsDirty) saveCommentsToWebDAV();
@@ -905,6 +928,17 @@ window.addEventListener('DOMContentLoaded', async function() {
         else loadInitialData();
         syncCommentsIfNeeded();
     });
+    // Auto-hent kommentarer når appen bliver synlig igen, og hver 5. minut mens den er åben
+    document.addEventListener('visibilitychange', function() {
+        if (document.visibilityState === 'visible' && commentsEnabled && webdavConfig && navigator.onLine) {
+            loadCommentsFromWebDAV();
+        }
+    });
+    setInterval(function() {
+        if (document.visibilityState === 'visible' && commentsEnabled && webdavConfig && navigator.onLine) {
+            loadCommentsFromWebDAV();
+        }
+    }, 5 * 60 * 1000);
     window.addEventListener('beforeunload', function(e) {
         if (commentsEnabled && Object.keys(commentMap).length > 0) {
             localStorage.setItem('frekvensComments', JSON.stringify(commentMap));
