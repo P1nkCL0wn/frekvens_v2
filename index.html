@@ -216,6 +216,7 @@ let db;
 let commentsEnabled = false;
 let webdavConfig = null;
 let commentsDirty = false;
+const COMMENTS_PATH = 'Frekvenser/kommentarer.json';
 // ===== INDEXEDDB FUNKTIONER =====
 function openDB() {
     return new Promise((resolve, reject) => {
@@ -797,13 +798,13 @@ function updateCommentsUI() {
 function normalizeWebdavConfig(cfg) {
     if (!cfg) return null;
     const url = (cfg.url || '').trim().replace(/\/+$/, '');
-    const path = (cfg.path || 'kommentarer.json').trim().replace(/^\/+/, '');
+    const path = (cfg.path || COMMENTS_PATH).trim().replace(/^\/+/, '');
     return { ...cfg, url, path };
 }
 function webdavFileUrl() {
     if (!webdavConfig) return null;
     const base = webdavConfig.url.replace(/\/+$/, '');
-    const path = (webdavConfig.path || 'kommentarer.json').replace(/^\/+/, '');
+    const path = (webdavConfig.path || COMMENTS_PATH).replace(/^\/+/, '');
     return base + '/' + path.split('/').map(encodeURIComponent).join('/');
 }
 function webdavAuth() {
@@ -907,7 +908,7 @@ async function saveWebdavConfig() {
     const url = document.getElementById('ncUrl').value.trim().replace(/\/+$/, '');
     const user = document.getElementById('ncUser').value.trim();
     const password = document.getElementById('ncPassword').value;
-    const path = document.getElementById('ncPath').value.trim() || 'kommentarer.json';
+    const path = COMMENTS_PATH;
     if (!url || !user || !password) {
         alert('Udfyld venligst WebDAV-URL, brugernavn og kode.');
         return;
@@ -950,7 +951,6 @@ function disableComments() {
     <div class="form-group" style="margin-bottom:12px"><label>WebDAV base-URL</label><input type="url" id="ncUrl" placeholder="https://din-adresse.ts.net/dav"></div>
     <div class="form-group" style="margin-bottom:12px"><label>Brugernavn</label><input type="text" id="ncUser" autocomplete="username" placeholder="dit brugernavn"></div>
     <div class="form-group" style="margin-bottom:12px"><label>WebDAV kode</label><input type="password" id="ncPassword" autocomplete="current-password" placeholder="adgangskode til WebDAV"></div>
-    <div class="form-group" style="margin-bottom:12px"><label>Filsti på WebDAV-serveren</label><input type="text" id="ncPath" value="Frekvenser/kommentarer.json" placeholder="Frekvenser/kommentarer.json"></div>
     <div style="display:flex;gap:10px;margin-top:20px">
       <button class="btn" onclick="saveWebdavConfig()" style="flex:1">Gem</button>
     </div>
