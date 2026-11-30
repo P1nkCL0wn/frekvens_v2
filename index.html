@@ -159,6 +159,7 @@ tr:hover{background:var(--background)}
 // ===== SERVICE WORKER REGISTRERING =====
 if ('serviceWorker' in navigator) {
     window.addEventListener('DOMContentLoaded', () => {
+        if (localStorage.getItem('appUpdatePending') === '1') showUpdateBanner();
         navigator.serviceWorker.register('sw.js').then(reg => {
             if (reg.waiting) showUpdateBanner();
             reg.addEventListener('updatefound', () => {
@@ -174,15 +175,20 @@ if ('serviceWorker' in navigator) {
             console.warn('SW-registrering fejlede:', err)
         );
         navigator.serviceWorker.addEventListener('controllerchange', () => {
-            if (window.updatePending) location.reload();
+            if (window.updatePending) {
+                localStorage.removeItem('appUpdatePending');
+                location.reload();
+            }
         });
     });
 }
 function showUpdateBanner() {
     window.updatePending = true;
+    localStorage.setItem('appUpdatePending', '1');
     document.getElementById('updateBanner').style.display = 'block';
 }
 function applyUpdate() {
+    localStorage.removeItem('appUpdatePending');
     navigator.serviceWorker.getRegistration().then(reg => {
         if (reg && reg.waiting) reg.waiting.postMessage('SKIP_WAITING');
         else location.reload();
