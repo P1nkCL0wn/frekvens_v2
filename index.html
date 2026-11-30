@@ -794,21 +794,15 @@ function updateCommentsUI() {
 }
 function normalizeWebdavConfig(cfg) {
     if (!cfg) return null;
-    let url = (cfg.url || '').trim().replace(/\/+$/, '');
-    let path = (cfg.path || 'kommentarer.json').trim().replace(/^\/+/, '');
-    const davMarker = '/remote.php/dav/files';
-    const idx = url.indexOf(davMarker);
-    if (idx !== -1) url = url.slice(0, idx);
-    if (cfg.user && path.toLowerCase().startsWith(cfg.user.toLowerCase() + '/')) {
-        path = path.slice(cfg.user.length + 1);
-    }
+    const url = (cfg.url || '').trim().replace(/\/+$/, '');
+    const path = (cfg.path || 'kommentarer.json').trim().replace(/^\/+/, '');
     return { ...cfg, url, path };
 }
 function webdavFileUrl() {
     if (!webdavConfig) return null;
     const base = webdavConfig.url.replace(/\/+$/, '');
     const path = (webdavConfig.path || 'kommentarer.json').replace(/^\/+/, '');
-    return base + '/remote.php/dav/files/' + encodeURIComponent(webdavConfig.user) + '/' + path.split('/').map(encodeURIComponent).join('/');
+    return base + '/' + path.split('/').map(encodeURIComponent).join('/');
 }
 function webdavAuth() {
     return 'Basic ' + btoa(webdavConfig.user + ':' + webdavConfig.password);
@@ -827,7 +821,7 @@ async function loadCommentsFromWebDAV() {
         renderTable();
         return { ok: true, status: response.status };
     } catch (err) {
-        console.warn('Kunne ikke hente kommentarer fra Nextcloud (bruger lokal kopi):', err.message);
+        console.warn('Kunne ikke hente kommentarer fra WebDAV (bruger lokal kopi):', err.message);
         return { ok: false, status: 0 };
     }
 }
@@ -847,7 +841,7 @@ async function saveCommentsToWebDAV() {
         if (!response.ok) throw new Error('HTTP ' + response.status);
         commentsDirty = false;
     } catch (err) {
-        console.warn('Kunne ikke gemme kommentarer til Nextcloud (gemt lokalt, prøver igen ved næste online):', err.message);
+        console.warn('Kunne ikke gemme kommentarer til WebDAV (gemt lokalt, prøver igen ved næste online):', err.message);
         commentsDirty = true;
     }
 }
@@ -906,7 +900,7 @@ async function saveWebdavConfig() {
     const password = document.getElementById('ncPassword').value;
     const path = document.getElementById('ncPath').value.trim() || 'kommentarer.json';
     if (!url || !user || !password) {
-        alert('Udfyld venligst Nextcloud-URL, brugernavn og app-password.');
+        alert('Udfyld venligst WebDAV-URL, brugernavn og kode.');
         return;
     }
     if (!/^https:\/\//i.test(url)) {
@@ -922,9 +916,9 @@ async function saveWebdavConfig() {
     const result = await loadCommentsFromWebDAV();
     if (!result.ok) {
         if (result.status === 401 || result.status === 403) {
-            alert('Login til Nextcloud fejlede (HTTP ' + result.status + '). Tjek brugernavn og app-password. Hvis 2FA er aktiveret, virker hovedadgangskoden ikke til WebDAV — opret et app-password i Nextcloud under Indstillinger → Sikkerhed. Kommentarer gemmes lokalt indtil videre.');
+            alert('Login til WebDAV fejlede (HTTP ' + result.status + '). Tjek brugernavn og kode. Kommentarer gemmes lokalt indtil videre.');
         } else {
-            alert('Kunne ikke kontakte Nextcloud (ingen svar). Tjek at VPN/Tailscale er tilsluttet på denne enhed, og at URL kun er roden (f.eks. https://din-adresse.ts.net uden /remote.php). Kommentarer gemmes lokalt indtil videre.');
+            alert('Kunne ikke kontakte WebDAV-serveren (ingen svar). Tjek at VPN/Tailscale er tilsluttet på denne enhed, og at URL er korrekt (f.eks. https://din-adresse.ts.net/dav). Kommentarer gemmes lokalt indtil videre.');
         }
     }
     renderTable();
@@ -943,11 +937,11 @@ function disableComments() {
 <div id="commentsSetupModal" style="display:none;position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.5);z-index:10000;align-items:center;justify-content:center">
   <div style="background:white;padding:30px;border-radius:12px;max-width:500px;width:90%;box-shadow:0 4px 20px rgba(0,0,0,0.3)">
     <h2 style="color:var(--primary);margin-bottom:20px">Kommentarer Opsætning</h2>
-    <p style="margin-bottom:20px;color:var(--text)">Kommentarer gemmes direkte i <code>kommentarer.json</code> på din Nextcloud via WebDAV. Opret et app-password i Nextcloud under Indstillinger &rarr; Sikkerhed.</p>
-    <div class="form-group" style="margin-bottom:12px"><label>Nextcloud URL (kun roden)</label><input type="url" id="ncUrl" placeholder="https://din-adresse.ts.net (uden /remote.php)"></div>
+    <p style="margin-bottom:20px;color:var(--text)">Kommentarer gemmes direkte i <code>kommentarer.json</code> på din WebDAV-server. URL skal være DAV-roden, f.eks. <code>https://din-adresse.ts.net/dav</code>.</p>
+    <div class="form-group" style="margin-bottom:12px"><label>WebDAV base-URL</label><input type="url" id="ncUrl" placeholder="https://din-adresse.ts.net/dav"></div>
     <div class="form-group" style="margin-bottom:12px"><label>Brugernavn</label><input type="text" id="ncUser" autocomplete="username" placeholder="dit brugernavn"></div>
-    <div class="form-group" style="margin-bottom:12px"><label>App-password</label><input type="password" id="ncPassword" autocomplete="current-password" placeholder="app-password fra Nextcloud"></div>
-    <div class="form-group" style="margin-bottom:12px"><label>Filsti i Nextcloud (uden brugernavn)</label><input type="text" id="ncPath" value="Frekvenser/kommentarer.json" placeholder="Frekvenser/kommentarer.json"></div>
+    <div class="form-group" style="margin-bottom:12px"><label>WebDAV kode</label><input type="password" id="ncPassword" autocomplete="current-password" placeholder="adgangskode til WebDAV"></div>
+    <div class="form-group" style="margin-bottom:12px"><label>Filsti på WebDAV-serveren</label><input type="text" id="ncPath" value="Frekvenser/kommentarer.json" placeholder="Frekvenser/kommentarer.json"></div>
     <div style="display:flex;gap:10px;margin-top:20px">
       <button class="btn" onclick="saveWebdavConfig()" style="flex:1">Gem</button>
     </div>
