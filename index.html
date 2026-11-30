@@ -85,6 +85,7 @@ tr:hover{background:var(--background)}
     <button class="btn" onclick="updateData()" style="flex:1;min-width:150px">🔄 Opdater data</button>
     <button class="btn btn-secondary" onclick="document.getElementById('csvFileInput').click()" style="flex:1;min-width:150px">📁 Vælg lokal CSV</button>
     <input type="file" id="csvFileInput" accept=".csv" style="display:none" onchange="handleFileSelect(event)">
+    <button class="btn btn-secondary" onclick="openCommentsSetup()" style="flex:1;min-width:150px">⚙️ Kommentarer</button>
 </div>
 <span id="status" style="color:var(--secondary);font-size:0.9rem;display:block;margin-bottom:15px;">Indlæser data...</span>
 <h2 style="color:var(--primary);margin:20px 0">Søgning</h2>
@@ -794,6 +795,14 @@ function updateCommentsUI() {
     const group = document.getElementById('commentSearchGroup');
     if (group) group.style.display = commentsEnabled ? '' : 'none';
     updateColumns();
+}
+function openCommentsSetup() {
+    if (webdavConfig) {
+        document.getElementById('ncUrl').value = webdavConfig.url || '';
+        document.getElementById('ncUser').value = webdavConfig.user || '';
+        document.getElementById('ncPassword').value = '';
+    }
+    document.getElementById('commentsSetupModal').style.display = 'flex';
 }
 function normalizeWebdavConfig(cfg) {
     if (!cfg) return null;
