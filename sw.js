@@ -1,6 +1,6 @@
 // Bump denne version ved hver ny udgivelse af appen, så nye service workers
 // installeres og siden kan vise beskeden "Ny version klar".
-const VERSION = '2026-11-30-2';
+const VERSION = '2026-11-30-3';
 const CACHE_NAME = 'frekvens-' + VERSION;
 
 // ⭐ Inkluder app-shell-filer her. Brug relative stier der matcher din
@@ -44,6 +44,21 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
+
+  // HTML/app-shell: NET først, så nye udgaver af siden ikke fanges i gammel cache
+  // (ellers kan siden ikke vise opdaterings-banneret). Fald tilbage til cache offline.
+  if (event.request.mode === 'navigate' || url.pathname.endsWith('.html')) {
+    event.respondWith(
+      fetch(event.request).then(response => {
+        if (response && response.ok) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then(cache => cache.put(event.request, copy));
+        }
+        return response;
+      }).catch(() => caches.match(event.request).then(r => r || caches.match('./index.html')))
+    );
+    return;
+  }
 
   // ⭐ CSV/data-filer: prøv net først, falder tilbage til cache hvis offline.
   // Dropbox-URL'en er en .csv?dl=1 (ingen .csv-suffix i stien), så vi matcher
