@@ -1,6 +1,6 @@
 // Bump denne version ved hver ny udgivelse af appen, så nye service workers
 // installeres og siden kan vise beskeden "Ny version klar".
-const VERSION = '2026-11-11-1';
+const VERSION = '2026-11-30-1';
 const CACHE_NAME = 'frekvens-' + VERSION;
 
 // ⭐ Inkluder app-shell-filer her. Brug relative stier der matcher din
