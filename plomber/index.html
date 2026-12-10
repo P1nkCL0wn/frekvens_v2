@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Plombering</title>
+<link rel="manifest" href="./manifest.json">
+<link rel="apple-touch-icon" href="./icon-192x192.png">
+<style>
+:root{
+  --background:#121212;--card:#1e1e1e;--text:#e8e8e8;--muted:#999;
+  --accent:#2563eb;--ok:#4caf50;--warn:#f59e0b;--border:#333;
+}
+*{box-sizing:border-box}
+body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;
+  background:var(--background);color:var(--text);margin:0;padding:16px;max-width:640px;margin:0 auto}
+h1{font-size:1.4rem;display:flex;align-items:center;gap:8px}
+#status{font-size:.85rem;color:var(--muted);min-height:1.2em;margin-bottom:8px}
+#status.ok{color:var(--ok)}#status.warn{color:var(--warn)}
+section{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:12px;margin-bottom:12px}
+label{display:block;font-size:.85rem;color:var(--muted);margin:8px 0 4px}
+input{width:100%;padding:10px;border-radius:8px;border:1px solid var(--border);
+  background:var(--background);color:var(--text);font-size:1rem}
+button{padding:10px 14px;border-radius:8px;border:none;background:var(--accent);
+  color:#fff;font-size:.95rem;margin:8px 4px 0 0}
+button.secondary{background:var(--card);border:1px solid var(--border)}
+button.danger{background:#b91c1c}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row>*{flex:1;min-width:120px}
+table{width:100%;border-collapse:collapse;font-size:.95rem}
+th,td{text-align:left;padding:8px 6px;border-bottom:1px solid var(--border);vertical-align:top}
+td[contenteditable=true]{background:var(--background);border-radius:4px;outline:none;min-width:60px}
+td[contenteditable=true]:focus{box-shadow:0 0 0 2px var(--accent)}
+.muted{color:var(--muted);font-size:.85rem}
+#setup{display:none}
+</style>
+</head>
+<body>
+<h1>🔨 Plombering</h1>
+<div id="status"></div>
+
+<section id="setup">
+  <strong>WebDAV-opsætning</strong>
+  <label>Server (MagicDNS-navn)</label>
+  <input id="davHost" placeholder="backup.tailf73db8.ts.net">
+  <label>Brugernavn</label>
+  <input id="davUser" autocomplete="off">
+  <label>Kodeord</label>
+  <input id="davPass" type="password" autocomplete="off">
+  <div><button onclick="saveConfig()">Gem</button>
+  <button class="secondary" onclick="hideSetup()">Luk</button></div>
+</section>
+
+<section class="row" style="align-items:flex-end">
+  <div style="flex:3">
+    <label>Lokation</label>
+    <input id="location" list="locations" placeholder="fx Skolegade 3">
+    <datalist id="locations"></datalist>
+  </div>
+  <div style="flex:0">
+    <button onclick="openLocation()">Åbn</button>
+  </div>
+</section>
+
+<section id="editor" style="display:none">
+  <div class="row" style="align-items:flex-end">
+    <div><label>Lokale</label><input id="lokale" placeholder="Lokale"></div>
+    <div><label>Plombenr.</label><input id="plombenr" placeholder="Plombenr."></div>
+    <div><label>Kommentar</label><input id="kommentar" placeholder="Kommentar"></div>
+    <div style="flex:0"><button onclick="addRow()">➕</button></div>
+  </div>
+  <div style="margin-top:12px">
+    <table id="rows"></table>
+    <p class="muted" id="rowcount"></p>
+    <button class="secondary" onclick="downloadCsv()">⬇️ Hent CSV</button>
+    <button class="secondary" onclick="showSetup()">⚙️ WebDAV</button>
+  </div>
+</section>
+
+<script>
+const DIR = 'Plomber';
+let cfg = null;
+let currentLocation = '';
+let rows = [];
+let dirty = false;
+
+function $(id){ return document.getElementById(id); }
+function setStatus(msg, cls){ $('status').textContent = msg; $('status').className = cls || ''; }
+function davBase(){
+  if (!cfg) return null;
+  let url = (cfg.host || '').trim().replace(/\/+$/, '');
+  if (!url) return null;
+  if (!url.startsWith('http')) url = 'https://' + url + '/dav';
+  return url.replace(/\/+$/, '');
+}
+function auth(){ return 'Basic ' + btoa(unescape(encodeURIComponent(cfg.user + ':' + cfg.pass))); }
+function dirUrl(){ return davBase() + '/' + DIR; }
+function fileUrl(loc){ return dirUrl() + '/' + encodeURIComponent(loc) + '.json'; }
+
+function loadCfg(){
+  try { cfg = JSON.parse(localStorage.getItem('plomberWebdav') || 'null'); }
+  catch(e){ cfg = null; }
+  if (cfg && cfg.host){ $('davHost').value = cfg.host; $('davUser').value = cfg.user || ''; }
+  return !!(cfg && cfg.host && cfg.user);
+}
+function showSetup(){ $('setup').style.display = 'block'; }
+function hideSetup(){ $('setup').style.display = 'none'; }
+function saveConfig(){
+  const host = $('davHost').value.trim();
+  const user = $('davUser').value.trim();
+  const pass = $('davPass').value;
+  if (!host || !user || !pass){ setStatus('Udfyld server, brugernavn og kodeord', 'warn'); return; }
+  cfg = { host, user, pass };
+  localStorage.setItem('plomberWebdav', JSON.stringify(cfg));
+  hideSetup();
+  setStatus('WebDAV gemt', 'ok');
+  listLocations();
+}
+
+async function listLocations(){
+  const dl = $('locations');
+  dl.innerHTML = '';
+  try {
+    const resp = await fetch(dirUrl() + '/', { method: 'PROPFIND', headers: { Depth: '1', Authorization: auth() } });
+    if (!resp.ok) return;
+    const xml = await resp.text();
+    const doc = new DOMParser().parseFromString(xml, 'text/xml');
+    const hrefs = [...doc.getElementsByTagNameNS('*', 'href')].map(h => decodeURIComponent(h.textContent));
+    const names = hrefs.map(h => h.replace(/\/+$/, '').split('/').pop())
+      .filter(n => n.endsWith('.json') && n !== DIR + '.json')
+      .map(n => n.slice(0, -5));
+    names.sort().forEach(n => {
+      const opt = document.createElement('option');
+      opt.value = n; dl.appendChild(opt);
+    });
+  } catch(e){ /* offline eller ingen adgang — datalist forbliver tom */ }
+}
+
+function persistLocal(){
+  if (currentLocation){
+    localStorage.setItem('plomberRows:' + currentLocation, JSON.stringify(rows));
+  }
+}
+
+function mergeRemote(remote){
+  const byId = new Map();
+  [...remote, ...rows].forEach(r => {
+    const ex = byId.get(r.id);
+    if (!ex || (r.rev || 0) >= (ex.rev || 0)) byId.set(r.id, r);
+  });
+  rows = [...byId.values()].sort((a, b) => (b.ts || 0) - (a.ts || 0));
+}
+
+async function openLocation(){
+  const loc = $('location').value.trim();
+  if (!loc){ setStatus('Indtast en lokation', 'warn'); return; }
+  if (!davBase()){ showSetup(); setStatus('WebDAV er ikke sat op endnu', 'warn'); return; }
+  currentLocation = loc;
+  location.hash = encodeURIComponent(loc);
+  try {
+    rows = JSON.parse(localStorage.getItem('plomberRows:' + loc) || '[]');
+  } catch(e){ rows = []; }
+  render();
+  $('editor').style.display = 'block';
+  setStatus('Henter fra server …');
+  try {
+    const resp = await fetch(fileUrl(loc), { headers: { Authorization: auth() } });
+    if (resp.status === 404){
+      setStatus('Ny lokation — filen oprettes ved første gem', 'ok');
+      if (dirty || navigator.onLine) await saveRows();
+    } else if (resp.ok){
+      const remote = JSON.parse(await resp.text()) || [];
+      mergeRemote(remote);
+      persistLocal();
+      render();
+      setStatus('Hentet: ' + rows.length + ' rækker', 'ok');
+      if (dirty) await saveRows();
+    } else if (resp.status === 401){
+      showSetup();
+      setStatus('Login afvist (401) — tjek WebDAV-opsætningen', 'warn');
+    } else {
+      setStatus('Serveren svarede HTTP ' + resp.status, 'warn');
+    }
+  } catch(e){
+    setStatus('Offline — bruger lokal kopi, synkroniserer senere', 'warn');
+    dirty = true;
+  }
+  listLocations();
+}
+
+function render(){
+  const tb = $('rows');
+  tb.innerHTML = '<tr><th>Lokale</th><th>Plombenr.</th><th>Kommentar</th><th></th></tr>';
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    ['lokale', 'plombenr', 'kommentar'].forEach(k => {
+      const td = document.createElement('td');
+      td.contentEditable = true;
+      td.textContent = r[k] || '';
+      td.onblur = function(){
+        const v = this.textContent.trim();
+        if (r[k] !== v){ r[k] = v; r.rev = Date.now(); persistLocal(); saveRows(); }
+      };
+      tr.appendChild(td);
+    });
+    const tdDel = document.createElement('td');
+    const btn = document.createElement('button');
+    btn.className = 'danger'; btn.textContent = '🗑️';
+    btn.onclick = () => { rows = rows.filter(x => x.id !== r.id); persistLocal(); render(); saveRows(); };
+    tdDel.appendChild(btn);
+    tr.appendChild(tdDel);
+    tb.appendChild(tr);
+  });
+  $('rowcount').textContent = rows.length + ' rækker';
+}
+
+function addRow(){
+  const r = {
+    id: Date.now() + '-' + Math.random().toString(36).slice(2),
+    ts: Date.now(),
+    rev: Date.now(),
+    lokale: $('lokale').value.trim(),
+    plombenr: $('plombenr').value.trim(),
+    kommentar: $('kommentar').value.trim()
+  };
+  if (!r.lokale && !r.plombenr && !r.kommentar){ setStatus('Udfyld mindst ét felt', 'warn'); return; }
+  rows.unshift(r);
+  $('lokale').value = ''; $('plombenr').value = ''; $('kommentar').value = '';
+  persistLocal();
+  render();
+  saveRows();
+}
+
+async function saveRows(){
+  if (!davBase() || !currentLocation) return;
+  if (!navigator.onLine){ dirty = true; persistLocal(); setStatus('Offline — gemmer lokalt', 'warn'); return; }
+  const lockUrl = fileUrl(currentLocation) + '.lock';
+  for (let attempt = 0; attempt < 5; attempt++){
+    try {
+      const lockResp = await fetch(lockUrl, { headers: { Authorization: auth() } });
+      if (lockResp.ok){
+        const t = parseInt(await lockResp.text(), 10);
+        if (!isNaN(t) && Date.now() - t < 15000){ await new Promise(r => setTimeout(r, 1000)); continue; }
+      }
+      const token = Date.now() + '-' + Math.random().toString(36).slice(2);
+      const lockPut = await fetch(lockUrl, { method: 'PUT', headers: { Authorization: auth(), 'Content-Type': 'text/plain' }, body: token });
+      if (!lockPut.ok){ await new Promise(r => setTimeout(r, 1000)); continue; }
+      const verify = await fetch(lockUrl, { headers: { Authorization: auth() } });
+      if (!verify.ok || (await verify.text()) !== token){ await new Promise(r => setTimeout(r, 1000)); continue; }
+      const resp = await fetch(fileUrl(currentLocation), {
+        method: 'PUT',
+        headers: { Authorization: auth(), 'Content-Type': 'application/json; charset=utf-8' },
+        body: JSON.stringify(rows, null, 2)
+      });
+      await fetch(lockUrl, { method: 'DELETE', headers: { Authorization: auth() } }).catch(() => {});
+      if (resp.ok){
+        dirty = false;
+        setStatus('Gemt på server (' + rows.length + ' rækker)', 'ok');
+        return;
+      }
+      throw new Error('HTTP ' + resp.status);
+    } catch(e){
+      await new Promise(r => setTimeout(r, 1000));
+    }
+  }
+  dirty = true;
+  setStatus('Kunne ikke gemme på server — gemt lokalt, prøver igen senere', 'warn');
+}
+
+function downloadCsv(){
+  const esc = v => '"' + String(v || '').replace(/"/g, '""') + '"';
+  const lines = ['Lokation;Lokale;Plombenr.;Kommentar'];
+  rows.forEach(r => lines.push([esc(currentLocation), esc(r.lokale), esc(r.plombenr), esc(r.kommentar)].join(';')));
+  const blob = new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = currentLocation + '.csv';
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+window.addEventListener('online', () => { if (dirty && currentLocation) saveRows(); });
+window.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && navigator.onLine){
+    if (dirty && currentLocation) saveRows(); else if (currentLocation) openLocation();
+  }
+});
+setInterval(() => {
+  if (document.visibilityState === 'visible' && navigator.onLine && !dirty && currentLocation){
+    fetch(fileUrl(currentLocation), { headers: { Authorization: auth() } })
+      .then(r => r.ok ? r.json() : null)
+      .then(remote => { if (remote){ mergeRemote(remote); persistLocal(); render(); } })
+      .catch(() => {});
+  }
+}, 5 * 60 * 1000);
+
+window.addEventListener('DOMContentLoaded', async () => {
+  if (!loadCfg()) showSetup();
+  if (location.hash.slice(1)){
+    $('location').value = decodeURIComponent(location.hash.slice(1));
+    openLocation();
+  }
+});
+</script>
+</body>
+</html>
