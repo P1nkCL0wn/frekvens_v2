@@ -1,6 +1,6 @@
 // Bump denne version ved hver ny udgivelse af appen, så nye service workers
 // installeres og siden kan vise beskeden "Ny version klar".
-const VERSION = '2026-11-30-9';
+const VERSION = '2026-12-10-1';
 const CACHE_NAME = 'frekvens-' + VERSION;
 
 // ⭐ Inkluder app-shell-filer her. Brug relative stier der matcher din
@@ -44,6 +44,10 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
 
   const url = new URL(event.request.url);
+
+  // ⭐ WebDAV (kommentarer + lock) må ALDRIG caches: cache-first ødelægger
+  // lock-verifikationen (token match) og synkroniseringen mellem enheder.
+  if (url.pathname.startsWith('/dav/')) return;
 
   // HTML/app-shell: NET først, så nye udgaver af siden ikke fanges i gammel cache
   // (ellers kan siden ikke vise opdaterings-banneret). Fald tilbage til cache offline.
