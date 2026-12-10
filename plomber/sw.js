@@ -1,4 +1,4 @@
-const VERSION = '2026-12-10-2';
+const VERSION = '2026-12-10-3';
 const CACHE_NAME = 'plomber-' + VERSION;
 
 const urlsToCache = [

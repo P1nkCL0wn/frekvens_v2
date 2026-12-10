@@ -81,6 +81,8 @@ td[contenteditable=true]:focus{box-shadow:0 0 0 2px var(--accent)}
     <table id="rows"></table>
     <p class="muted" id="rowcount"></p>
     <button class="secondary" onclick="downloadCsv()">⬇️ Hent CSV</button>
+    <button class="secondary" onclick="renameLocation()">✏️ Omdøb</button>
+    <button class="danger" onclick="deleteLocation()">🗑️ Slet fil</button>
     <button class="secondary" onclick="showSetup()">⚙️ WebDAV</button>
   </div>
 </section>
@@ -183,7 +185,7 @@ async function openLocation(){
     const resp = await fetch(fileUrl(loc), { headers: { Authorization: auth() } });
     if (resp.status === 404){
       setStatus('Ny lokation — filen oprettes ved første gem', 'ok');
-      if (dirty || navigator.onLine) await saveRows();
+      if (dirty) await saveRows();
     } else if (resp.ok){
       const remote = JSON.parse(await resp.text()) || [];
       mergeRemote(remote);
@@ -281,6 +283,71 @@ async function saveRows(){
   }
   dirty = true;
   setStatus('Kunne ikke gemme på server — gemt lokalt, prøver igen senere', 'warn');
+}
+
+async function renameLocation(){
+  if (!currentLocation) return;
+  const newName = prompt('Nyt navn til "' + currentLocation + '":', currentLocation);
+  if (newName === null) return;
+  const name = newName.trim();
+  if (!name){ setStatus('Navnet må ikke være tomt — intet ændret', 'warn'); return; }
+  if (name === currentLocation){ setStatus('Navnet er uændret'); return; }
+  if (name.includes('/')){ setStatus('Navnet må ikke indeholde "/"', 'warn'); return; }
+  if (!confirm('Omdøb "' + currentLocation + '" til "' + name + '"?')) return;
+  setStatus('Omdøber …');
+  try {
+    const exists = await fetch(fileUrl(name), { headers: { Authorization: auth() } });
+    if (exists.ok && !confirm('ADVARSEL: Der findes allerede en fil med navnet "' + name + '".\n\nFortsat omdøbning OVERSKRIVER den gamle fil med denne. Vil du det?')){
+      setStatus('Omdøbning annulleret', 'warn'); return;
+    }
+    const src = await fetch(fileUrl(currentLocation), { headers: { Authorization: auth() } });
+    if (!src.ok){ setStatus('Kunne ikke hente filen (HTTP ' + src.status + ') — intet ændret', 'warn'); return; }
+    const data = await src.text();
+    const put = await fetch(fileUrl(name), {
+      method: 'PUT',
+      headers: { Authorization: auth(), 'Content-Type': 'application/json; charset=utf-8' },
+      body: data
+    });
+    if (!put.ok){ setStatus('Kunne ikke skrive den nye fil (HTTP ' + put.status + ') — den gamle er urørt', 'warn'); return; }
+    await fetch(fileUrl(currentLocation), { method: 'DELETE', headers: { Authorization: auth() } }).catch(() => {});
+    localStorage.removeItem('plomberRows:' + currentLocation);
+    localStorage.setItem('plomberRows:' + name, JSON.stringify(rows));
+    currentLocation = name;
+    $('location').value = name;
+    location.hash = encodeURIComponent(name);
+    setStatus('Omdøbt til "' + name + '"', 'ok');
+    listLocations();
+  } catch(e){
+    setStatus('Omdøbning fejlede: ' + e.message + ' — den gamle fil findes stadig', 'warn');
+  }
+}
+
+async function deleteLocation(){
+  if (!currentLocation) return;
+  if (!confirm('Slet "' + currentLocation + '" permanent fra serveren?\n\nAlle rækker i filen slettes, og det kan ikke fortrydes.')) return;
+  const typed = prompt('Skriv lokationens navn for at bekræfte sletning:\n\n' + currentLocation);
+  if (typed === null) return;
+  if (typed.trim() !== currentLocation){ setStatus('Navnet matchede ikke — intet slettet', 'warn'); return; }
+  setStatus('Sletter …');
+  try {
+    const resp = await fetch(fileUrl(currentLocation), { method: 'DELETE', headers: { Authorization: auth() } });
+    if (!resp.ok && resp.status !== 404){
+      setStatus('Kunne ikke slette på serveren (HTTP ' + resp.status + ') — prøv igen', 'warn');
+      return;
+    }
+    localStorage.removeItem('plomberRows:' + currentLocation);
+    const deleted = currentLocation;
+    currentLocation = '';
+    rows = [];
+    dirty = false;
+    $('editor').style.display = 'none';
+    $('location').value = '';
+    location.hash = '';
+    setStatus('"' + deleted + '" er slettet', 'ok');
+    listLocations();
+  } catch(e){
+    setStatus('Sletning fejlede: ' + e.message, 'warn');
+  }
 }
 
 function downloadCsv(){
