@@ -128,6 +128,8 @@ function saveConfig(){
 async function listLocations(){
   const dl = $('locations');
   dl.innerHTML = '';
+  const recent = $('recent');
+  recent.innerHTML = '';
   try {
     const resp = await fetch(dirUrl() + '/', { method: 'PROPFIND', headers: { Depth: '1', Authorization: auth() } });
     if (!resp.ok) return;
@@ -137,7 +139,6 @@ async function listLocations(){
     const names = hrefs.map(h => h.replace(/\/+$/, '').split('/').pop())
       .filter(n => n.endsWith('.json') && n !== DIR + '.json')
       .map(n => n.slice(0, -5));
-    const recent = $('recent');
     names.sort().forEach(n => {
       const opt = document.createElement('option');
       opt.value = n; dl.appendChild(opt);
